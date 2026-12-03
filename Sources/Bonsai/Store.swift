@@ -142,6 +142,8 @@ final class Store {
         alert.alertStyle = .warning
         alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
+        let top = NSApp.windows.filter(\.isVisible).map(\.level.rawValue).max() ?? NSWindow.Level.normal.rawValue
+        alert.window.level = NSWindow.Level(rawValue: max(top + 1, NSWindow.Level.modalPanel.rawValue))
         return alert.runModal() == .alertFirstButtonReturn
     }
 }
