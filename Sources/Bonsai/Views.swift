@@ -37,6 +37,22 @@ struct ContentView: View {
         .background(WindowAccessor { if window !== $0 { window = $0; fit($0, to: contentHeight) } })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0; fit(window, to: $0) }
         .animation(.smooth(duration: 0.35), value: store.worktrees.map(\.id))
+        .alert(
+            store.confirmation?.title ?? "",
+            isPresented: Binding(get: { store.confirmation != nil }, set: { if !$0 { store.confirmation = nil } }),
+            presenting: store.confirmation
+        ) { confirmation in
+            Button(confirmation.button, role: .destructive) { confirmation.action(store) }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
+        .fileImporter(isPresented: Binding(get: { store.pickingFolder }, set: { store.pickingFolder = $0 }),
+                      allowedContentTypes: [.folder]) { result in
+            guard case .success(let url) = result, !Settings.scanRoots.contains(url.path) else { return }
+            Settings.scanRoots.append(url.path)
+            store.refresh()
+        }
     }
 
     @ViewBuilder private var list: some View {
@@ -464,11 +480,7 @@ private struct SettingsMenu: View {
                     }
                 }
                 Divider()
-                Button("Add Folder…") {
-                    guard let path = Settings.pickFolder(), !Settings.scanRoots.contains(path) else { return }
-                    Settings.scanRoots.append(path)
-                    store.refresh()
-                }
+                Button("Add Folder…") { store.pickingFolder = true }
             }
             Toggle("Launch at Login", isOn: Binding(get: { Settings.launchAtLogin }, set: { Settings.launchAtLogin = $0 }))
             Divider()

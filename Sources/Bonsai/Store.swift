@@ -11,6 +11,8 @@ final class Store {
     var worktrees: [Worktree] = []
     var scanning = false
     var busy: Set<String> = []
+    var confirmation: Confirmation?
+    var pickingFolder = false
     var lastScan: Date?
     var ghReady = true
     var diskFree: Int64 = 0
@@ -95,11 +97,14 @@ final class Store {
             ? "\(targets[0].path)\n\n\(targets[0].verdict.reason). Frees \(total)."
             : targets.map(\.name).joined(separator: "\n") + "\n\nFrees \(total)."
         let unsafe = targets.filter { !$0.verdict.isSafe }
-        guard confirm(
+        confirm(
             title: targets.count == 1 ? "Remove worktree \(targets[0].name)?" : "Remove \(targets.count) worktrees?",
             message: message + (unsafe.isEmpty ? "" : "\n\n⚠️ Not marked safe: work here may be lost."),
             button: "Remove"
-        ) else { return }
+        ) { $0.removeConfirmed(targets) }
+    }
+
+    private func removeConfirmed(_ targets: [Worktree]) {
         perform(targets) { wt in
             if wt.missing {
                 Shell.git(wt.repoPath, "worktree", "prune")
@@ -111,12 +116,15 @@ final class Store {
     }
 
     func cleanBuild(_ wt: Worktree) {
-        guard confirm(
+        confirm(
             title: "Delete build output in \(wt.name)?",
             message: wt.buildDirs.map { ($0 as NSString).lastPathComponent }.joined(separator: "\n")
                 + "\n\nFrees \(Format.size(wt.buildKB)). It's regenerated next time you build or install.",
             button: "Delete"
-        ) else { return }
+        ) { $0.cleanBuildConfirmed(wt) }
+    }
+
+    private func cleanBuildConfirmed(_ wt: Worktree) {
         perform([wt]) { wt in
             for dir in wt.buildDirs { try? FileManager.default.removeItem(atPath: dir) }
         }
@@ -134,18 +142,16 @@ final class Store {
         }
     }
 
-    private func confirm(title: String, message: String, button: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Cancel")
-        let top = NSApp.windows.filter(\.isVisible).map(\.level.rawValue).max() ?? NSWindow.Level.normal.rawValue
-        alert.window.level = NSWindow.Level(rawValue: max(top + 1, NSWindow.Level.modalPanel.rawValue))
-        return alert.runModal() == .alertFirstButtonReturn
+    private func confirm(title: String, message: String, button: String, then action: @escaping (Store) -> Void) {
+        confirmation = Confirmation(title: title, message: message, button: button, action: action)
     }
+}
+
+struct Confirmation {
+    let title: String
+    let message: String
+    let button: String
+    let action: (Store) -> Void
 }
 
 enum Format {
