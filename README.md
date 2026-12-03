@@ -20,6 +20,8 @@ Updates install from the app itself (gear menu → Check for Updates). It also c
 
 Gear menu: scan folders (defaults to your home folder, 4 levels deep), launch at login, updates.
 
+Launch at login from the terminal: `/Applications/Bonsai.app/Contents/MacOS/Bonsai --launch-at-login` (or `--no-launch-at-login`).
+
 ## Release
 
 ```sh

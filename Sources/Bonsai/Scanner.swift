@@ -50,21 +50,22 @@ enum Scanner {
         "Library", "Applications", "Movies", "Music", "Pictures", "Public", "System", "vendor",
     ])
 
-    static func discoverRepos(roots: [String], maxDepth: Int = 4) -> [String] {
+    static func discoverRepos(roots: [String], excluding excluded: [String] = [], maxDepth: Int = 4) -> [String] {
         let fm = FileManager.default
         var repos: [String] = []
         var queue = roots.map { ($0, 0) }
         var seen = Set<String>()
         while !queue.isEmpty {
             let (dir, depth) = queue.removeFirst()
-            guard seen.insert(dir).inserted else { continue }
+            guard seen.insert(dir).inserted, !Settings.isExcluded(dir, by: excluded) else { continue }
             var isDir: ObjCBool = false
             if fm.fileExists(atPath: dir + "/.git", isDirectory: &isDir) {
                 if isDir.boolValue {
                     repos.append(dir)
                 } else {
                     let common = Shell.git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir").out
-                    if common.hasSuffix("/.git") { repos.append(String(common.dropLast(5))) }
+                    let main = String(common.dropLast(5))
+                    if common.hasSuffix("/.git"), !Settings.isExcluded(main, by: excluded) { repos.append(main) }
                 }
                 continue
             }

@@ -7,6 +7,12 @@ struct BonsaiApp: App {
     @State private var updater = Updater()
 
     init() {
+        if let flag = CommandLine.arguments.first(where: { $0 == "--launch-at-login" || $0 == "--no-launch-at-login" }) {
+            let on = flag == "--launch-at-login"
+            if let problem = Settings.setLaunchAtLogin(on) { print("Failed: \(problem)") }
+            print("Launch at login: \(Settings.launchAtLogin ? "on" : Settings.launchAtLoginNeedsApproval ? "needs approval in System Settings → Login Items" : "off")")
+            exit(0)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--icon"), i + 1 < CommandLine.arguments.count {
             BonsaiIcon.writePNG(to: CommandLine.arguments[i + 1])
             exit(0)
@@ -15,7 +21,7 @@ struct BonsaiApp: App {
             Self.snapshot(to: CommandLine.arguments[i + 1])
         }
         guard CommandLine.arguments.contains("--dump") else { return }
-        for wt in Scanner.discoverRepos(roots: Settings.scanRoots).flatMap(Scanner.listWorktrees).map(Scanner.inspect).map(Scanner.measure) {
+        for wt in Scanner.discoverRepos(roots: Settings.scanRoots, excluding: Settings.excludedFolders).flatMap(Scanner.listWorktrees).map(Scanner.inspect).map(Scanner.measure) {
             print("\(wt.repo)\t\(wt.name)\t\(Format.size(wt.sizeKB))\tbuild=\(Format.size(wt.buildKB))\t\(wt.verdict)")
         }
         exit(0)
@@ -24,7 +30,7 @@ struct BonsaiApp: App {
     @MainActor private static func snapshot(to path: String) {
         let store = Store(autoRefresh: false)
         if !CommandLine.arguments.contains("--demo") {
-            store.worktrees = Scanner.discoverRepos(roots: Settings.scanRoots).flatMap(Scanner.listWorktrees).map(Scanner.inspect).map(Scanner.measure)
+            store.worktrees = Scanner.discoverRepos(roots: Settings.scanRoots, excluding: Settings.excludedFolders).flatMap(Scanner.listWorktrees).map(Scanner.inspect).map(Scanner.measure)
         } else {
             func demo(_ name: String, _ repo: String, _ branch: String, _ gb: Double, _ v: Verdict, build: Double = 0) -> Worktree {
                 var wt = Worktree(repo: repo, repoPath: "", path: "/demo/\(name)", branch: branch, missing: false)

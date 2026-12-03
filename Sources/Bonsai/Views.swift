@@ -48,12 +48,12 @@ struct ContentView: View {
         } message: { confirmation in
             Text(confirmation.message)
         }
-        .fileImporter(isPresented: Binding(get: { store.pickingFolder }, set: { store.pickingFolder = $0 }),
-                      allowedContentTypes: [.folder]) { result in
-            guard case .success(let url) = result, !Settings.scanRoots.contains(url.path) else { return }
-            Settings.scanRoots.append(url.path)
-            store.refresh()
+        .fileImporter(isPresented: Binding(get: { store.pickingFolder != nil }, set: { if !$0 { store.pickingFolder = nil } }),
+                      allowedContentTypes: [.folder]) { [kind = store.pickingFolder] result in
+            guard case .success(let url) = result, let kind else { return }
+            store.addFolder(url.path, as: kind)
         }
+        .onAppear { store.launchAtLogin = Settings.launchAtLogin }
     }
 
     @ViewBuilder private var list: some View {
@@ -408,6 +408,7 @@ private struct RowMenu: View {
         if let pr = wt.pr, let url = URL(string: pr.url) {
             Button("Open PR #\(pr.number)", systemImage: "arrow.up.forward.square") { NSWorkspace.shared.open(url) }
         }
+        Button("Exclude \(wt.repo)", systemImage: "eye.slash") { store.addFolder(wt.repoPath, as: .exclude) }
         Button("Copy Path", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(wt.path, forType: .string)
@@ -470,20 +471,20 @@ private struct SettingsMenu: View {
     private var menu: some View {
         Menu {
             Menu("Scan Folders") {
-                ForEach(Settings.scanRoots, id: \.self) { root in
-                    Menu((root as NSString).abbreviatingWithTildeInPath) {
-                        Button("Reveal in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: root) }
-                        Button("Remove", role: .destructive) {
-                            Settings.scanRoots.removeAll { $0 == root }
-                            store.refresh()
-                        }
-                        .disabled(Settings.scanRoots.count == 1)
-                    }
+                folderItems(store.scanRoots, kind: .scan)
+                Divider()
+                Button("Add Folder…") { store.pickingFolder = .scan }
+            }
+            Menu("Excluded Folders") {
+                if store.excluded.isEmpty {
+                    Text("None")
+                } else {
+                    folderItems(store.excluded, kind: .exclude)
                 }
                 Divider()
-                Button("Add Folder…") { store.pickingFolder = true }
+                Button("Exclude Folder…") { store.pickingFolder = .exclude }
             }
-            Toggle("Launch at Login", isOn: Binding(get: { Settings.launchAtLogin }, set: { setLaunchAtLogin($0) }))
+            Toggle("Launch at Login", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
             Divider()
             if Updater.repo != nil {
                 Button(updateTitle) { updater.available == nil ? updater.check() : updater.install() }
@@ -501,18 +502,15 @@ private struct SettingsMenu: View {
         .fixedSize()
     }
 
-    private func setLaunchAtLogin(_ on: Bool) {
-        let problem = Settings.setLaunchAtLogin(on)
-        if on && Settings.launchAtLoginNeedsApproval {
-            store.confirmation = Confirmation(
-                title: "Allow Bonsai to open at login",
-                message: "macOS needs your OK. Turn Bonsai on under System Settings → General → Login Items.",
-                button: "Open Login Items", destructive: false
-            ) { _ in SMAppService.openSystemSettingsLoginItems() }
-        } else if let problem {
-            store.confirmation = Confirmation(
-                title: "Couldn't change Launch at Login", message: problem, button: "OK", destructive: false
-            ) { _ in }
+    @ViewBuilder private func folderItems(_ folders: [String], kind: Store.FolderPick) -> some View {
+        ForEach(folders, id: \.self) { folder in
+            Menu((folder as NSString).abbreviatingWithTildeInPath) {
+                Button("Reveal in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder) }
+                Button(kind == .scan ? "Stop Scanning" : "Include Again", role: kind == .scan ? .destructive : nil) {
+                    store.removeFolder(folder, from: kind)
+                }
+                .disabled(kind == .scan && folders.count == 1)
+            }
         }
     }
 

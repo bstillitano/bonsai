@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import Foundation
 import Observation
 import os
@@ -12,7 +13,12 @@ final class Store {
     var scanning = false
     var busy: Set<String> = []
     var confirmation: Confirmation?
-    var pickingFolder = false
+    var pickingFolder: FolderPick?
+    var launchAtLogin = Settings.launchAtLogin
+    var scanRoots = Settings.scanRoots { didSet { Settings.scanRoots = scanRoots } }
+    var excluded = Settings.excludedFolders { didSet { Settings.excludedFolders = excluded } }
+
+    enum FolderPick { case scan, exclude }
     var lastScan: Date?
     var ghReady = true
     var diskFree: Int64 = 0
@@ -43,11 +49,13 @@ final class Store {
         guard !scanning else { return }
         scanning = true
         log.notice("scan start")
+        let roots = scanRoots, excluded = excluded
         DispatchQueue.global(qos: .userInitiated).async {
             let ghReady = Shell.run("gh", ["auth", "status"]).ok
             self.onMain { $0.ghReady = ghReady }
             var seen = Set<String>()
-            let listed = Scanner.discoverRepos(roots: Settings.scanRoots).flatMap(Scanner.listWorktrees).filter { seen.insert($0.path).inserted }
+            let listed = Scanner.discoverRepos(roots: roots, excluding: excluded).flatMap(Scanner.listWorktrees)
+                .filter { seen.insert($0.path).inserted && !Settings.isExcluded($0.path, by: excluded) && !Settings.isExcluded($0.repoPath, by: excluded) }
             log.notice("listed \(listed.count) worktrees")
             self.onMain { $0.merge(listed) }
 
@@ -88,6 +96,36 @@ final class Store {
             next.sized = true
         }
         worktrees[i] = next
+    }
+
+    func addFolder(_ path: String, as kind: FolderPick) {
+        switch kind {
+        case .scan: if !scanRoots.contains(path) { scanRoots.append(path) }
+        case .exclude: if !excluded.contains(path) { excluded.append(path) }
+        }
+        refresh()
+    }
+
+    func removeFolder(_ path: String, from kind: FolderPick) {
+        switch kind {
+        case .scan: scanRoots.removeAll { $0 == path }
+        case .exclude: excluded.removeAll { $0 == path }
+        }
+        refresh()
+    }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        let problem = Settings.setLaunchAtLogin(on)
+        launchAtLogin = Settings.launchAtLogin
+        if on && Settings.launchAtLoginNeedsApproval {
+            confirmation = Confirmation(
+                title: "Allow Bonsai to open at login",
+                message: "macOS needs your OK. Turn Bonsai on under System Settings → General → Login Items.",
+                button: "Open Login Items", destructive: false
+            ) { _ in SMAppService.openSystemSettingsLoginItems() }
+        } else if let problem {
+            confirmation = Confirmation(title: "Couldn't change Launch at Login", message: problem, button: "OK", destructive: false) { _ in }
+        }
     }
 
     func remove(_ targets: [Worktree]) {
