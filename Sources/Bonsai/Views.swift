@@ -38,22 +38,29 @@ struct ContentView: View {
         .background(WindowAccessor { if window !== $0 { window = $0; fit($0, to: contentHeight) } })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0; fit(window, to: $0) }
         .animation(.smooth(duration: 0.35), value: store.worktrees.map(\.id))
-        .alert(
-            store.confirmation?.title ?? "",
-            isPresented: Binding(get: { store.confirmation != nil }, set: { if !$0 { store.confirmation = nil } }),
-            presenting: store.confirmation
-        ) { confirmation in
-            Button(confirmation.button, role: confirmation.destructive ? .destructive : nil) { confirmation.action(store) }
-            Button("Cancel", role: .cancel) {}
-        } message: { confirmation in
-            Text(confirmation.message)
+        .overlay {
+            if let confirmation = store.confirmation {
+                ConfirmationCard(confirmation: confirmation)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
         }
-        .fileImporter(isPresented: Binding(get: { store.pickingFolder != nil }, set: { if !$0 { store.pickingFolder = nil } }),
-                      allowedContentTypes: [.folder]) { [kind = store.pickingFolder] result in
-            guard case .success(let url) = result, let kind else { return }
-            store.addFolder(url.path, as: kind)
+        .animation(.smooth(duration: 0.2), value: store.confirmation != nil)
+        .onChange(of: store.pickingFolder) { _, kind in
+            guard let kind else { return }
+            store.pickingFolder = nil
+            window?.close()
+            DispatchQueue.main.async {
+                NSApp.activate(ignoringOtherApps: true)
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.prompt = kind == .scan ? "Scan" : "Exclude"
+                panel.message = kind == .scan ? "Choose a folder to scan for git repositories" : "Choose a folder Bonsai should ignore"
+                if panel.runModal() == .OK, let url = panel.url { store.addFolder(url.path, as: kind) }
+            }
         }
         .onAppear { store.launchAtLogin = Settings.launchAtLogin }
+        .onDisappear { store.confirmation = nil }
     }
 
     @ViewBuilder private var list: some View {
@@ -438,6 +445,54 @@ private struct EmptyState: View {
     }
 }
 
+// MARK: - Confirmation
+
+private struct ConfirmationCard: View {
+    @Environment(Store.self) var store
+    let confirmation: Confirmation
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.black.opacity(0.32))
+                .onTapGesture { store.confirmation = nil }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(confirmation.title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                ScrollView {
+                    Text(confirmation.message)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: 220)
+                .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button("Cancel") { store.confirmation = nil }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                    Button(confirmation.button) {
+                        store.confirmation = nil
+                        confirmation.action(store)
+                    }
+                    .buttonStyle(PrimaryButtonStyle(destructive: confirmation.destructive))
+                }
+                .padding(.top, 4)
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.primary.opacity(0.16), .primary.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+            )
+            .shadow(color: .black.opacity(0.3), radius: 18, y: 6)
+            .padding(18)
+        }
+    }
+}
+
 // MARK: - Footer
 
 private struct Footer: View {
@@ -606,15 +661,27 @@ struct IconButtonStyle: ButtonStyle {
 }
 
 struct PrimaryButtonStyle: ButtonStyle {
+    var destructive = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(enabled ? AnyShapeStyle(.background) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(!enabled ? AnyShapeStyle(.tertiary) : destructive ? AnyShapeStyle(.white) : AnyShapeStyle(.background))
             .padding(.horizontal, 16).padding(.vertical, 6.5)
-            .background(Capsule().fill(enabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.primary.opacity(0.06))))
+            .background(Capsule().fill(!enabled ? AnyShapeStyle(.primary.opacity(0.06)) : destructive ? AnyShapeStyle(Color.red.gradient) : AnyShapeStyle(.primary)))
             .shadow(color: .black.opacity(enabled ? 0.2 : 0), radius: 4, y: 2)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 14).padding(.vertical, 6.5)
+            .background(Capsule().fill(.primary.opacity(configuration.isPressed ? 0.14 : 0.08)))
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(duration: 0.2), value: configuration.isPressed)
     }

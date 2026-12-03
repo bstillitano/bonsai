@@ -50,6 +50,10 @@ struct BonsaiApp: App {
             ]
         }
         store.scanning = false
+        if CommandLine.arguments.contains("--confirm") {
+            store.confirmation = Confirmation(title: "Remove 3 worktrees?",
+                message: "checkout-redesign\nbutton-loading\nsearch-filters\n\nFrees 36.9 GB.", button: "Remove") { _ in }
+        }
         store.lastScan = Date()
         _ = NSApplication.shared
         NSApp.appearance = NSAppearance(named: CommandLine.arguments.contains("--light") ? .aqua : .darkAqua)
