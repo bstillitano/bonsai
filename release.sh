@@ -9,7 +9,7 @@ OWNER_TOKEN=$(gh auth token --user "${UPDATE_REPO%%/*}" 2>/dev/null || true)
 [ -z "$GH_TOKEN" ] && [ -n "$OWNER_TOKEN" ] && export GH_TOKEN=$OWNER_TOKEN
 
 # Sign and notarise with a Developer ID when one is set up; otherwise ad-hoc.
-SIGN_ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}
+SIGN_ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application: Brandon Stillitano/ {print $2; exit}')}
 if [ -n "$SIGN_ID" ] && [ -z "$NOTARY_PROFILE" ] && xcrun notarytool history --keychain-profile bonsai-notary >/dev/null 2>&1; then
   NOTARY_PROFILE=bonsai-notary
 fi
