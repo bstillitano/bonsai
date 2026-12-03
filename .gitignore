@@ -1,0 +1,5 @@
+.build/
+dist/
+Bonsai.app/
+*.png
+!docs/*.png
