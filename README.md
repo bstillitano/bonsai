@@ -14,7 +14,7 @@ Works with any git project: build output is detected for Xcode, Gradle, Node, Ru
 2. Download the latest zip from [Releases](https://github.com/bstillitano/bonsai/releases/latest) (or `gh release download --repo bstillitano/bonsai -p '*.zip'`), unzip, and move `Bonsai.app` to Applications.
 3. Open it. If macOS blocks it, go to System Settings → Privacy & Security and click **Open Anyway** (one time only).
 
-Updates install from the app itself (gear menu → Check for Updates). It also checks every 6 hours.
+Updates install from the app itself (gear menu → Check for Updates). It also checks every 10 minutes.
 
 ## Settings
 

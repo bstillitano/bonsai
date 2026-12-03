@@ -19,7 +19,7 @@ final class Updater {
     init(autoCheck: Bool = true) {
         guard autoCheck, Self.repo != nil else { return }
         check()
-        timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
     }
