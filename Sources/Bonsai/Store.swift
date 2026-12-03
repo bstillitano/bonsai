@@ -13,6 +13,14 @@ final class Store {
     var scanning = false
     var busy: Set<String> = []
     var confirmation: Confirmation?
+    var progress: Progress?
+
+    struct Progress {
+        let verb: String
+        let total: Int
+        var done = 0
+        var failures: [String] = []
+    }
     var pickingFolder: FolderPick?
     var launchAtLogin = Settings.launchAtLogin
     var scanRoots = Settings.scanRoots { didSet { Settings.scanRoots = scanRoots } }
@@ -135,22 +143,38 @@ final class Store {
             ? "\(targets[0].path)\n\n\(targets[0].verdict.reason). Frees \(total)."
             : targets.map(\.name).joined(separator: "\n") + "\n\nFrees \(total)."
         let unsafe = targets.filter { !$0.verdict.isSafe }
+        let locked = targets.filter { $0.locked != nil }
         confirm(
             title: targets.count == 1 ? "Remove worktree \(targets[0].name)?" : "Remove \(targets.count) worktrees?",
-            message: message + (unsafe.isEmpty ? "" : "\n\n⚠️ Not marked safe: work here may be lost."),
+            message: message + (unsafe.isEmpty ? "" : "\n\n⚠️ Not marked safe: work here may be lost.")
+                + (locked.isEmpty ? "" : "\n\n🔒 Locked, so another tool may be using it. It will be removed anyway."),
             button: "Remove"
         ) { $0.removeConfirmed(targets) }
     }
 
     private func removeConfirmed(_ targets: [Worktree]) {
-        perform(targets) { wt in
+        perform(targets, verb: "Removing") { wt in
             if wt.missing {
-                Shell.git(wt.repoPath, "worktree", "prune")
-            } else {
-                Shell.git(wt.repoPath, "worktree", "remove", "--force", wt.path)
-                if let branch = wt.branch { Shell.git(wt.repoPath, "branch", "-D", branch) }
+                let r = Shell.git(wt.repoPath, "worktree", "prune")
+                return r.ok ? nil : Store.describe(r.err)
             }
+            var args = ["-C", wt.repoPath, "worktree", "remove", "--force"]
+            if wt.locked != nil { args.append("--force") }
+            let r = Shell.run("git", args + [wt.path])
+            if !r.ok {
+                guard r.err.contains("submodule") else { return Store.describe(r.err) }
+                do { try FileManager.default.removeItem(atPath: wt.path) } catch { return error.localizedDescription }
+                Shell.git(wt.repoPath, "worktree", "prune")
+            }
+            if let branch = wt.branch { Shell.git(wt.repoPath, "branch", "-D", branch) }
+            return nil
         }
+    }
+
+    private nonisolated static func describe(_ err: String) -> String {
+        let line = err.split(separator: "\n").first.map(String.init) ?? "Unknown error"
+        for prefix in ["fatal: ", "error: "] where line.hasPrefix(prefix) { return String(line.dropFirst(prefix.count)) }
+        return line
     }
 
     func cleanBuild(_ wt: Worktree) {
@@ -163,20 +187,42 @@ final class Store {
     }
 
     private func cleanBuildConfirmed(_ wt: Worktree) {
-        perform([wt]) { wt in
-            for dir in wt.buildDirs { try? FileManager.default.removeItem(atPath: dir) }
+        perform([wt], verb: "Cleaning") { wt in
+            for dir in wt.buildDirs {
+                do { try FileManager.default.removeItem(atPath: dir) } catch { return error.localizedDescription }
+            }
+            return nil
         }
     }
 
-    private func perform(_ targets: [Worktree], _ work: @escaping (Worktree) -> Void) {
+    /// Runs work one at a time per repo (git locks shared refs), repos in parallel.
+    private func perform(_ targets: [Worktree], verb: String, _ work: @escaping (Worktree) -> String?) {
+        guard progress == nil, !targets.isEmpty else { return }
+        progress = Progress(verb: verb, total: targets.count)
         targets.forEach { busy.insert($0.path) }
         let group = DispatchGroup()
-        for wt in targets {
-            DispatchQueue.global(qos: .userInitiated).async(group: group) { work(wt) }
+        for (_, items) in Dictionary(grouping: targets, by: \.repoPath) {
+            DispatchQueue.global(qos: .userInitiated).async(group: group) {
+                for wt in items {
+                    let failure = work(wt)
+                    self.onMain { s in
+                        s.progress?.done += 1
+                        if let failure { s.progress?.failures.append("\(wt.name): \(failure)") }
+                        s.busy.remove(wt.path)
+                    }
+                }
+            }
         }
         onMain(group: group) { s in
-            targets.forEach { s.busy.remove($0.path) }
+            let failures = s.progress?.failures ?? []
+            s.progress = nil
             s.refresh()
+            guard !failures.isEmpty else { return }
+            s.confirmation = Confirmation(
+                title: "Couldn't finish \(failures.count) of \(targets.count)",
+                message: failures.joined(separator: "\n\n"),
+                button: "OK", destructive: false, showsCancel: false
+            ) { _ in }
         }
     }
 
@@ -190,6 +236,7 @@ struct Confirmation {
     let message: String
     let button: String
     var destructive = true
+    var showsCancel = true
     let action: (Store) -> Void
 }
 

@@ -25,6 +25,7 @@ struct Worktree: Identifiable {
     let path: String
     let branch: String?
     let missing: Bool
+    var locked: String?
     var dirty = 0
     var ahead = 0
     var pr: PullRequest?
@@ -96,15 +97,18 @@ enum Scanner {
         let out = Shell.git(repo, "worktree", "list", "--porcelain").out
         let blocks = out.components(separatedBy: "\n\n").dropFirst()
         return blocks.compactMap { block in
-            var path: String?, branch: String?, missing = false
+            var path: String?, branch: String?, missing = false, locked: String?
             for line in block.split(separator: "\n") {
                 if line.hasPrefix("worktree ") { path = String(line.dropFirst(9)) }
                 if line.hasPrefix("branch refs/heads/") { branch = String(line.dropFirst(18)) }
                 if line.hasPrefix("prunable") { missing = true }
+                if line == "locked" || line.hasPrefix("locked ") { locked = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
             }
             guard let path else { return nil }
             missing = missing || !FileManager.default.fileExists(atPath: path)
-            return Worktree(repo: (repo as NSString).lastPathComponent, repoPath: repo, path: path, branch: branch, missing: missing)
+            var wt = Worktree(repo: (repo as NSString).lastPathComponent, repoPath: repo, path: path, branch: branch, missing: missing)
+            wt.locked = locked
+            return wt
         }
     }
 
@@ -158,6 +162,7 @@ enum Scanner {
 
     static func verdict(_ wt: Worktree, head: String) -> Verdict {
         if wt.dirty > 0 { return .keep("\(wt.dirty) uncommitted") }
+        if let reason = wt.locked { return .review(reason.isEmpty ? "Locked" : "Locked: \(reason)") }
         if let pr = wt.pr {
             switch pr.state {
             case "OPEN": return .keep("PR #\(pr.number) open")

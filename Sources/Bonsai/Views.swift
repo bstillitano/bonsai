@@ -197,6 +197,13 @@ private struct HeroCard: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                if let progress = store.progress {
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                        .progressViewStyle(.linear)
+                        .tint(Palette.safe)
+                        .padding(.top, 4)
+                        .animation(.smooth, value: progress.done)
+                }
                 if !store.ghReady {
                     Label("Install and sign in to gh to detect merged PRs", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 10.5, weight: .medium))
@@ -385,12 +392,13 @@ private struct RowActions: View {
 
     var body: some View {
         HStack(spacing: 1) {
-            if wt.buildKB > 100_000 {
+            if wt.buildKB > 100_000 && store.progress == nil {
                 Button { store.cleanBuild(wt) } label: { Image(systemName: "hammer") }
                     .help("Delete build output (\(Format.size(wt.buildKB)))")
             }
             Button { store.remove([wt]) } label: { Image(systemName: "trash") }
                 .help("Remove worktree and local branch")
+                .disabled(store.progress != nil)
             Menu { RowMenu(wt: wt) } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
@@ -470,9 +478,11 @@ private struct ConfirmationCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     Spacer()
-                    Button("Cancel") { store.confirmation = nil }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .keyboardShortcut(.cancelAction)
+                    if confirmation.showsCancel {
+                        Button("Cancel") { store.confirmation = nil }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .keyboardShortcut(.cancelAction)
+                    }
                     Button(confirmation.button) {
                         store.confirmation = nil
                         confirmation.action(store)
@@ -503,10 +513,17 @@ private struct Footer: View {
             SettingsMenu()
             Spacer()
             Button { store.remove(store.safe) } label: {
-                Text(store.safe.isEmpty ? "Clean Up" : "Clean Up \(store.safe.count)")
+                if let progress = store.progress {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("\(progress.verb) \(progress.done) of \(progress.total)").monospacedDigit()
+                    }
+                } else {
+                    Text(store.safe.isEmpty ? "Clean Up" : "Clean Up \(store.safe.count)")
+                }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(store.safe.isEmpty || store.scanning)
+            .disabled(store.safe.isEmpty || store.scanning || store.progress != nil)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(alignment: .top) {

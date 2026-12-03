@@ -50,6 +50,10 @@ struct BonsaiApp: App {
             ]
         }
         store.scanning = false
+        if CommandLine.arguments.contains("--progress") {
+            store.progress = Store.Progress(verb: "Removing", total: 19, done: 7)
+            store.busy = Set(store.worktrees.prefix(2).map(\.path))
+        }
         if CommandLine.arguments.contains("--confirm") {
             store.confirmation = Confirmation(title: "Remove 3 worktrees?",
                 message: "checkout-redesign\nbutton-loading\nsearch-filters\n\nFrees 36.9 GB.", button: "Remove") { _ in }

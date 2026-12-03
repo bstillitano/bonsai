@@ -3,6 +3,7 @@ import Foundation
 struct ShellResult {
     let status: Int32
     let out: String
+    var err = ""
     var ok: Bool { status == 0 }
     var lines: [String] { out.split(separator: "\n").map(String.init) }
 }
@@ -23,14 +24,22 @@ enum Shell {
         process.arguments = [tool] + args
         process.environment = env
         if let cwd { process.currentDirectoryURL = URL(fileURLWithPath: cwd) }
-        let pipe = Pipe()
+        let pipe = Pipe(), errPipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return ShellResult(status: -1, out: "") }
+        process.standardError = errPipe
+        do { try process.run() } catch { return ShellResult(status: -1, out: "", err: error.localizedDescription) }
+        var errData = Data()
+        let errDone = DispatchGroup()
+        errDone.enter()
+        DispatchQueue.global().async {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            errDone.leave()
+        }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        let out = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return ShellResult(status: process.terminationStatus, out: out)
+        errDone.wait()
+        let trim = { (d: Data) in String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+        return ShellResult(status: process.terminationStatus, out: trim(data), err: trim(errData))
     }
 
     @discardableResult
