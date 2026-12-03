@@ -15,11 +15,19 @@ final class Store {
     var confirmation: Confirmation?
     var progress: Progress?
 
+    var result: Summary?
+
     struct Progress {
         let verb: String
         let total: Int
         var done = 0
+        var freedKB: Int64 = 0
         var failures: [String] = []
+    }
+
+    struct Summary: Equatable {
+        let id = UUID()
+        let text: String
     }
     var pickingFolder: FolderPick?
     var launchAtLogin = Settings.launchAtLogin
@@ -153,7 +161,7 @@ final class Store {
     }
 
     private func removeConfirmed(_ targets: [Worktree]) {
-        perform(targets, verb: "Removing") { wt in
+        perform(targets, verb: "Removing", freed: \.sizeKB, summary: { n in "Removed \(n) worktree\(n == 1 ? "" : "s")" }) { wt in
             if wt.missing {
                 let r = Shell.git(wt.repoPath, "worktree", "prune")
                 return r.ok ? nil : Store.describe(r.err)
@@ -187,7 +195,7 @@ final class Store {
     }
 
     private func cleanBuildConfirmed(_ wt: Worktree) {
-        perform([wt], verb: "Cleaning") { wt in
+        perform([wt], verb: "Cleaning", freed: \.buildKB, summary: { _ in "Cleared build output" }) { wt in
             for dir in wt.buildDirs {
                 do { try FileManager.default.removeItem(atPath: dir) } catch { return error.localizedDescription }
             }
@@ -196,18 +204,29 @@ final class Store {
     }
 
     /// Runs work one at a time per repo (git locks shared refs), repos in parallel.
-    private func perform(_ targets: [Worktree], verb: String, _ work: @escaping (Worktree) -> String?) {
+    private func perform(_ targets: [Worktree], verb: String, freed: @escaping (Worktree) -> Int64,
+                         summary: @escaping (Int) -> String, _ work: @escaping (Worktree) -> String?) {
         guard progress == nil, !targets.isEmpty else { return }
         progress = Progress(verb: verb, total: targets.count)
+        result = nil
+        // git is often near-instant, so pace each step enough for the progress to be seen.
+        let minStep = min(0.4, max(0.08, 1.5 / Double(targets.count)))
         targets.forEach { busy.insert($0.path) }
         let group = DispatchGroup()
         for (_, items) in Dictionary(grouping: targets, by: \.repoPath) {
             DispatchQueue.global(qos: .userInitiated).async(group: group) {
                 for wt in items {
+                    let started = Date()
                     let failure = work(wt)
+                    let elapsed = Date().timeIntervalSince(started)
+                    if elapsed < minStep { Thread.sleep(forTimeInterval: minStep - elapsed) }
                     self.onMain { s in
                         s.progress?.done += 1
-                        if let failure { s.progress?.failures.append("\(wt.name): \(failure)") }
+                        if let failure {
+                            s.progress?.failures.append("\(wt.name): \(failure)")
+                        } else {
+                            s.progress?.freedKB += freed(wt)
+                        }
                         s.busy.remove(wt.path)
                     }
                 }
@@ -215,8 +234,19 @@ final class Store {
         }
         onMain(group: group) { s in
             let failures = s.progress?.failures ?? []
+            let succeeded = targets.count - failures.count
+            let freedKB = s.progress?.freedKB ?? 0
             s.progress = nil
+            s.readDisk()
             s.refresh()
+            if succeeded > 0 {
+                let summaryText = summary(succeeded) + (freedKB > 0 ? " · freed \(Format.size(freedKB))" : "")
+                let shown = Summary(text: summaryText)
+                s.result = shown
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    MainActor.assumeIsolated { if s.result == shown { s.result = nil } }
+                }
+            }
             guard !failures.isEmpty else { return }
             s.confirmation = Confirmation(
                 title: "Couldn't finish \(failures.count) of \(targets.count)",

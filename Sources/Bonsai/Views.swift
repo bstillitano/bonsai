@@ -193,10 +193,23 @@ private struct HeroCard: View {
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(store.safeKB)))
                     .foregroundStyle(store.safeKB > 0 ? AnyShapeStyle(Palette.safe) : AnyShapeStyle(.primary))
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                if let result = store.result {
+                    Label(result.text, systemImage: "checkmark.circle.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.safe)
+                        .lineLimit(1)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else if let progress = store.progress {
+                    Text("\(progress.verb) \(min(progress.done + 1, progress.total)) of \(progress.total)…")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                } else {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
                 if let progress = store.progress {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                         .progressViewStyle(.linear)
@@ -216,6 +229,8 @@ private struct HeroCard: View {
         .padding(14)
         .glassCard()
         .animation(.smooth, value: store.safeKB)
+        .animation(.smooth, value: store.result)
+        .animation(.smooth, value: store.progress?.done)
     }
 
     private var detail: String {
