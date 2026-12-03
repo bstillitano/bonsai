@@ -151,6 +151,7 @@ struct Confirmation {
     let title: String
     let message: String
     let button: String
+    var destructive = true
     let action: (Store) -> Void
 }
 

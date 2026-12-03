@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 // MARK: - Root
@@ -42,7 +43,7 @@ struct ContentView: View {
             isPresented: Binding(get: { store.confirmation != nil }, set: { if !$0 { store.confirmation = nil } }),
             presenting: store.confirmation
         ) { confirmation in
-            Button(confirmation.button, role: .destructive) { confirmation.action(store) }
+            Button(confirmation.button, role: confirmation.destructive ? .destructive : nil) { confirmation.action(store) }
             Button("Cancel", role: .cancel) {}
         } message: { confirmation in
             Text(confirmation.message)
@@ -482,7 +483,7 @@ private struct SettingsMenu: View {
                 Divider()
                 Button("Add Folder…") { store.pickingFolder = true }
             }
-            Toggle("Launch at Login", isOn: Binding(get: { Settings.launchAtLogin }, set: { Settings.launchAtLogin = $0 }))
+            Toggle("Launch at Login", isOn: Binding(get: { Settings.launchAtLogin }, set: { setLaunchAtLogin($0) }))
             Divider()
             if Updater.repo != nil {
                 Button(updateTitle) { updater.available == nil ? updater.check() : updater.install() }
@@ -498,6 +499,21 @@ private struct SettingsMenu: View {
         .menuIndicator(.hidden)
         .buttonStyle(IconButtonStyle())
         .fixedSize()
+    }
+
+    private func setLaunchAtLogin(_ on: Bool) {
+        let problem = Settings.setLaunchAtLogin(on)
+        if on && Settings.launchAtLoginNeedsApproval {
+            store.confirmation = Confirmation(
+                title: "Allow Bonsai to open at login",
+                message: "macOS needs your OK. Turn Bonsai on under System Settings → General → Login Items.",
+                button: "Open Login Items", destructive: false
+            ) { _ in SMAppService.openSystemSettingsLoginItems() }
+        } else if let problem {
+            store.confirmation = Confirmation(
+                title: "Couldn't change Launch at Login", message: problem, button: "OK", destructive: false
+            ) { _ in }
+        }
     }
 
     private var updateTitle: String {
