@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
-VERSION=${VERSION:-1.0}
+VERSION=${VERSION:-1.0.0}
 UPDATE_REPO=${UPDATE_REPO:-bstillitano/bonsai}
 SIGN_ID=${SIGN_ID:--}
 

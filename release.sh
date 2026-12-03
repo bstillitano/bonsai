@@ -1,8 +1,9 @@
 #!/bin/sh
-# Usage: ./release.sh 1.1
+# Usage: ./release.sh 1.2.0
 set -e
 cd "$(dirname "$0")"
-VERSION=${1:?usage: ./release.sh <version>}
+VERSION=${1:?usage: ./release.sh <major.minor.patch>}
+echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Version must be semver (e.g. 1.2.0), got: $VERSION" >&2; exit 1; }
 UPDATE_REPO=${UPDATE_REPO:-bstillitano/bonsai}
 
 VERSION=$VERSION UPDATE_REPO=$UPDATE_REPO ./build.sh

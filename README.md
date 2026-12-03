@@ -23,7 +23,7 @@ Gear menu: scan folders (defaults to your home folder, 4 levels deep), launch at
 ## Release
 
 ```sh
-./release.sh 1.1
+./release.sh 1.2.0
 ```
 
 Builds a universal app, zips it, and publishes it as a GitHub release that running copies pick up.
