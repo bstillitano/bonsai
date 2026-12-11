@@ -162,7 +162,7 @@ enum Scanner {
 
     static func verdict(_ wt: Worktree, head: String) -> Verdict {
         if wt.dirty > 0 { return .keep("\(wt.dirty) uncommitted") }
-        if let reason = wt.locked { return .review(reason.isEmpty ? "Locked" : "Locked: \(reason)") }
+        if let reason = wt.locked { return .review(reason.lowercased().hasPrefix("claude") ? "Locked by Claude" : "Locked") }
         if let pr = wt.pr {
             switch pr.state {
             case "OPEN": return .keep("PR #\(pr.number) open")

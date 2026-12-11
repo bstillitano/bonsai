@@ -44,6 +44,7 @@ struct BonsaiApp: App {
                 demo("checkout-redesign", "web-app", "feature/checkout-redesign", 36, .safe("Merged #412"), build: 35.8),
                 open,
                 demo("onboarding-copy", "web-app", "fix/onboarding-copy", 0.022, .keep("12 uncommitted")),
+                { var w = demo("fix-home-specialty-carousel", "api", "fix/home-specialty-carousel", 0.023, .review("Locked by Claude")); w.locked = "claude session fix-home-specialty-carousel (pid 86257 start Fri Dec 11 02:33:19 2026)"; return w }(),
                 demo("rate-limits", "api", "fix/rate-limit-headers", 0.9, .review("Commits after merge")),
                 demo("payments-v2", "api", "feature/payments-v2", 4.2, .keep("3 uncommitted"), build: 3.9),
                 demo("button-loading", "design-system", "feature/button-loading", 0.003, .safe("Merged #88")),

@@ -334,7 +334,7 @@ struct WorktreeRow: View {
                         .transition(.opacity.combined(with: .offset(x: 6)))
                 }
             }
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(
@@ -396,6 +396,9 @@ private struct Trailing: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(Palette.label(wt))
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 170, alignment: .trailing)
+                .help(wt.locked.map { $0.isEmpty ? "Locked" : "Locked: \($0)" } ?? wt.verdict.reason)
             }
         }
     }
